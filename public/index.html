@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>URL Audit Tool</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #131a22;
+    --border: #1f2a35;
+    --teal: #2dd4bf;
+    --text: #e6edf3;
+    --muted: #8b98a5;
+    --danger: #f87171;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  main {
+    flex: 1;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 48px 20px;
+    width: 100%;
+  }
+  h1 {
+    font-size: 1.6rem;
+    margin-bottom: 4px;
+  }
+  p.subtitle {
+    color: var(--muted);
+    margin-top: 0;
+    margin-bottom: 32px;
+  }
+  form {
+    display: flex;
+    gap: 8px;
+  }
+  input[type="text"] {
+    flex: 1;
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 1rem;
+  }
+  input[type="text"]:focus {
+    outline: none;
+    border-color: var(--teal);
+  }
+  button {
+    padding: 12px 20px;
+    border-radius: 8px;
+    border: none;
+    background: var(--teal);
+    color: #05201c;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  #result {
+    margin-top: 28px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.95rem;
+  }
+  .row:last-child { border-bottom: none; }
+  .label { color: var(--muted); }
+  .value { text-align: right; max-width: 60%; word-break: break-word; }
+  .error {
+    color: var(--danger);
+    background: rgba(248, 113, 113, 0.1);
+    border: 1px solid rgba(248, 113, 113, 0.3);
+    padding: 14px;
+    border-radius: 8px;
+  }
+  .warning {
+    color: var(--warn);
+    font-size: 0.85rem;
+    margin-top: 12px;
+  }
+  footer {
+    text-align: center;
+    padding: 20px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    border-top: 1px solid var(--border);
+  }
+  footer a {
+    color: var(--teal);
+    text-decoration: none;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>URL Audit Tool</h1>
+  <p class="subtitle">Enter a URL to check status, load time, SEO basics, and image alt-text coverage.</p>
+
+  <form id="audit-form">
+    <input type="text" id="url-input" placeholder="https://example.com" required />
+    <button type="submit" id="submit-btn">Audit</button>
+  </form>
+
+  <div id="result"></div>
+</main>
+
+<footer>
+  Built for <a href="https://digitalheroesco.com" target="_blank" rel="noopener noreferrer">Digital Heroes Training Task</a>
+</footer>
+
+<script>
+  const form = document.getElementById('audit-form');
+  const input = document.getElementById('url-input');
+  const button = document.getElementById('submit-btn');
+  const resultEl = document.getElementById('result');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = input.value.trim();
+    if (!url) return;
+
+    button.disabled = true;
+    button.textContent = 'Auditing...';
+    resultEl.innerHTML = '';
+
+    try {
+      const res = await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+
+      if (!data.success) {
+        resultEl.innerHTML = `<div class="error">${escapeHtml(data.error.message)}</div>`;
+        return;
+      }
+
+      renderReport(data.report);
+    } catch (err) {
+      resultEl.innerHTML = `<div class="error">Network error: could not reach the audit service.</div>`;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Audit';
+    }
+  });
+
+  function renderReport(r) {
+        const descLabel = r.metaDescription
+      ? (r.descriptionSource === 'auto-generated'
+          ? `${r.metaDescription} (auto-generated)`
+          : r.metaDescription)
+      : 'No description found on page';
+
+    const rows = [
+      ['URL', r.url],
+      ['HTTP Status', r.httpStatus],
+      ['Response Time', `${r.responseTimeMs} ms`],
+      ['Content Type', r.contentType || '—'],
+      ['Page Title', r.title || '—'],
+      ['Meta Description', descLabel],
+      ['H1 Count', r.h1Count],
+      ['Total Images', r.totalImages],
+      ['Images Missing Alt', r.imagesMissingAlt],
+      ['Approx. Word Count', r.wordCount],
+    ];
+
+    const rowsHtml = rows.map(([label, value]) => `
+      <div class="row">
+        <span class="label">${escapeHtml(label)}</span>
+        <span class="value">${escapeHtml(String(value))}</span>
+      </div>
+    `).join('');
+
+    const warningHtml = r.warning
+      ? `<div class="warning">⚠ ${escapeHtml(r.warning)}</div>`
+      : '';
+
+    resultEl.innerHTML = `<div class="card">${rowsHtml}${warningHtml}</div>`;
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+</script>
+</body>
+</html>
